@@ -12,6 +12,18 @@ def foreground(image):
     return gray < 140 if np.median(border) > 127 else gray > 115
 
 
+def shape_foreground(image, threshold=45):
+    """Tách vật thể theo khoảng cách RGB tới màu nền ở viền ảnh.
+
+    Giữ được cả hình vàng/cam sáng mà ngưỡng mức xám dễ bỏ sót.
+    Giả thiết phần lớn viền thuộc cùng một nền đồng nhất.
+    """
+    rgb = np.asarray(image.convert('RGB'), dtype=np.float32)
+    border = np.concatenate((rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]))
+    background = np.median(border, axis=0)
+    return np.linalg.norm(rgb - background, axis=2) > threshold
+
+
 def tensor_from_mask(mask, size, inner=None):
     ys, xs = np.where(mask)
     canvas = Image.new('L', (size, size), 0)

@@ -5,7 +5,7 @@ from tkinter import filedialog, messagebox
 import torch
 from PIL import Image, ImageDraw, ImageTk, ImageOps
 from networks import CNN, SHAPE_LABELS
-from imaging import foreground, digit_tensor, tensor_from_mask, components
+from imaging import foreground, shape_foreground, digit_tensor, tensor_from_mask, components
 
 ROOT = Path(__file__).resolve().parent
 
@@ -17,11 +17,15 @@ class App:
         self.models = {}
         self.image = Image.new('RGB', (560, 400), 'white')
         self.previous = None
+        self.original = self.image.copy()
+        self.drawing = tk.BooleanVar(value=True)
         toolbar = tk.Frame(window)
         toolbar.pack(fill='x', padx=8, pady=8)
         for label, command in [('Mở ảnh', self.open_image), ('Xóa / vẽ mới', self.clear),
-                               ('Nhận dạng chữ số', self.predict_digit), ('Phát hiện hình', self.detect_shapes)]:
+                               ('Nhận dạng chữ số', self.predict_digit), ('Phát hiện hình', self.detect_shapes),
+                               ('Khôi phục ảnh', self.restore)]:
             tk.Button(toolbar, text=label, command=lambda fn=command: self.run(fn)).pack(side='left', padx=4)
+        tk.Checkbutton(window, text='Cho phép vẽ lên ảnh', variable=self.drawing).pack(anchor='w', padx=12)
         self.canvas = tk.Canvas(window, width=560, height=400, bg='white')
         self.canvas.pack(padx=12, pady=8)
         self.canvas.bind('<Button-1>', self.start)
@@ -44,10 +48,14 @@ class App:
         self.canvas.create_image(0, 0, anchor='nw', image=self.photo)
 
     def start(self, event):
+        if not self.drawing.get():
+            return
         self.previous = (event.x, event.y)
         self.paint(event)
 
     def paint(self, event):
+        if not self.drawing.get():
+            return
         x, y = event.x, event.y
         draw = ImageDraw.Draw(self.image)
         if self.previous:
@@ -58,8 +66,17 @@ class App:
 
     def clear(self):
         self.image = Image.new('RGB', (560,400), 'white')
+        self.original = self.image.copy()
+        self.drawing.set(True)
+        self.previous = None
         self.refresh()
         self.status.set('Vẽ một chữ số để nhận dạng.')
+
+    def restore(self):
+        self.image = self.original.copy()
+        self.previous = None
+        self.refresh()
+        self.status.set('Đã khôi phục ảnh gốc, bỏ các nét vẽ thêm trong ứng dụng.')
 
     def open_image(self):
         path = filedialog.askopenfilename(filetypes=[('Ảnh', '*.png *.jpg *.jpeg *.bmp *.webp')])
@@ -68,6 +85,9 @@ class App:
                 image = ImageOps.exif_transpose(source).convert('RGB')
             image.thumbnail((560,400), Image.Resampling.LANCZOS)
             self.image = image
+            self.original = image.copy()
+            self.drawing.set(False)
+            self.previous = None
             self.refresh()
             self.status.set('Đã mở ảnh. Chọn chức năng nhận dạng.')
 
@@ -99,7 +119,7 @@ class App:
         labels = SHAPE_LABELS
         counts = [0] * 4
         with torch.inference_mode():
-            for box, mask in components(foreground(self.image), min_area=45):
+            for box, mask in components(shape_foreground(self.image), min_area=45):
                 probabilities = model(tensor_from_mask(mask,64).unsqueeze(0)).softmax(1)[0]
                 confidence, label = probabilities.max(0)
                 index = label.item()
